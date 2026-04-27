@@ -25,7 +25,7 @@ rust_binary {
     prefer_rlib: true,
     rustlibs: [
         "libanyhow",
-        "libsdv_dump",
+        "libsdv_debug_utils",
         "libhealth_api",
         "liblog_rust",
         "librustutils",
@@ -78,7 +78,7 @@ rust_defaults {
         "libpersistent_binder",
         "libprotobuf",
         "libsdv_log_rust",
-        "libsdv_dump",
+        "libsdv_debug_utils",
         "libmockall",
         "libfutures",
         "libtap",

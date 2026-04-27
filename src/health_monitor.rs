@@ -38,8 +38,8 @@ use health_reporter::HealthReporter;
 use log::{error, warn};
 use protobuf::well_known_types::timestamp::Timestamp;
 use sdv_comms::id::ServiceFqin;
-pub use sdv_dump::DumpBinderConnection;
-use sdv_dump::DumpStateReporter;
+pub use sdv_debug_utils::DebugBinderConnection;
+use sdv_debug_utils::DumpStateReporter;
 use std::sync::Mutex;
 use std::time::Duration;
 use std::{

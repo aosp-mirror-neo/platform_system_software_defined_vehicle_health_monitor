@@ -21,7 +21,7 @@ use futures::StreamExt;
 use health_api::health_monitor_service::QosViolation;
 use health_api::qos_heartbeat::QosHeartbeat;
 use log::error;
-use sdv_dump::DumpStateReporter;
+use sdv_debug_utils::DumpStateReporter;
 use sdv_status_rs::SdvResult;
 use sdv_status_rs::{SdvStatus, SdvStatusCode};
 use std::time::SystemTime;

@@ -15,7 +15,7 @@
 use futures::StreamExt;
 use log::error;
 use sdv_comms::id::ServiceFqin;
-use sdv_dump::DumpStateReporter;
+use sdv_debug_utils::DumpStateReporter;
 use sdv_status_rs::SdvResult;
 use sdv_status_rs::SdvStatus;
 use sdv_status_rs::SdvStatusCode;

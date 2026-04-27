@@ -19,7 +19,7 @@ use log::{debug, error, info};
 use rustutils::android::system_properties;
 use sdv_comms::sd::ServiceDiscoveryManager;
 use sdv_comms::{id::ServiceFqin, ContextRef};
-use sdv_dump::DumpBinderConnection;
+use sdv_debug_utils::DebugBinderConnection;
 use sdv_health_monitor::agent_monitor::create_agent_monitor_entries;
 use sdv_health_monitor::commstack_trait::CommsImpl;
 use sdv_health_monitor::hb_explicit_registration::HBRegistrationListener;
@@ -49,7 +49,7 @@ static DUMP_REPORT_TITLE: &str = "SDV Agent dump - Health Monitor";
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     sdv_log::init_logger(LOG_TAG)?;
-    let dm = DumpBinderConnection::initialize(DUMP_REPORT_TITLE, BINDER_TAG);
+    let dm = DebugBinderConnection::initialize(DUMP_REPORT_TITLE, BINDER_TAG);
     dm.set_agent_state("Not initialised");
     let config = Config::get_from_sys_prop(system_properties::read);
     let report_period_ms = Arc::new(config.period_ms);

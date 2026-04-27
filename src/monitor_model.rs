@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::hb_config::HeartbeatMonitoringConfig;
-use sdv_dump::DumpStateReporter;
+use sdv_debug_utils::DumpStateReporter;
 
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum EntityHealthStatus {

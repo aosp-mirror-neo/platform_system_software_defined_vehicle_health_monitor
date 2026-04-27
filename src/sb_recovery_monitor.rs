@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use sdv_dump::DumpStateReporter;
+use sdv_debug_utils::DumpStateReporter;
 
 use crate::hb_config::HeartbeatMonitoringConfig;
 use crate::EntityHealthStatus;

@@ -23,7 +23,7 @@ use binder::IBinder;
 use binder::SpIBinder;
 use health_api::health_monitor_config::BinderServiceAgent;
 use log::{error, warn};
-use sdv_dump::DumpStateReporter;
+use sdv_debug_utils::DumpStateReporter;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
