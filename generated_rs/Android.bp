@@ -43,5 +43,5 @@ genrule {
         "$(genDir) " +
         "$(out)" +
         " '$(locations :libhealth_protos) $(locations :libhealth_vsidl) $(locations :libhealth_vsidl_with_bp_file)'" +
-        " -- --target-api pdk29",
+        " -- --target-api latest",
 }

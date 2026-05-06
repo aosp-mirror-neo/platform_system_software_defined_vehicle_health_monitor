@@ -26,10 +26,6 @@ package com.android.sdv.health;
 // Each monitored communication involves at least one listener responsible for reporting QoS heartbeats
 // upon receiving monitored messages.
 message QosHeartbeat {
-  option (.sdv.vsidl.v1.publication) = {
-    message_count: 2
-    model: SINGLE_PUB
-  };
   // Required.
   // Current timestamp at heartbeat transmission. The heartbeat should be sent
   // immediately after the listener receives the related QoS-monitored message.

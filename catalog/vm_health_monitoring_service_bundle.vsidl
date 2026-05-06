@@ -20,16 +20,15 @@ package: "com.android.sdv.sample.oem.health.monitoring"
 # subscribes to multiple topics for reading the heartbeats of critical SDV services bundles
 # and provides RPC interfaces for (de)registering from health monitoring
 # and retrieving the list of unhealthy service bundles on the VM.
-
-# Only used in integration test - `sdv_health_monitor_integration_tests`
 service_bundle {
-
   name: "VmHMBundle"
+
   # For reading details about failing and unhealthy services.
   client {
     service: "com.android.sdv.health.HealthMonitorService"
     channel: "health-monitor-service"
   }
+
   # For retrieving the health of a VM.
   subscriber {
     message: "com.android.sdv.health.VmHealth"

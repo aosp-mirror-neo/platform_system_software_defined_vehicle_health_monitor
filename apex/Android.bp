@@ -26,7 +26,7 @@ apex {
         // SDV Manifest - used by SBR
         "com.android.sdv.health.manifest",
         // ACL Policy
-        "com.android.sdv.health.acl_policy",
+        "com.android.sdv.health.permissions",
         // VSIDL Runtime config
         "com.android.sdv.health.HealthMonitorServiceBundle-vsidl-config.binpb",
     ],
@@ -62,10 +62,10 @@ prebuilt_etc {
 
 // File with the ACL policy of service bundle is stored in the apex.
 prebuilt_etc {
-    name: "com.android.sdv.health.acl_policy",
+    name: "com.android.sdv.health.permissions",
     // The source name of the manifest file.
-    src: "acl.textproto",
-    filename: "acl.textproto",
+    src: "permissions.textproto",
+    filename: "permissions.textproto",
     // Disable direct installation of the manifest to one of the partitions.
     // The manifest will be used only inside of service bundles registry apexes.
     installable: false,
