@@ -14,11 +14,13 @@
 //! Lightweight vm health report subscriber. Used for performance testing
 
 use anyhow::anyhow;
-use futures::task::Poll;
 use futures::Future;
 use futures::StreamExt;
+use futures::task::Poll;
 use health_api::health_topic::VmHealth;
 use log::{error, info};
+use protobuf::MessageFull;
+use sdv::comms::ContextRef;
 use sdv::comms::dt::SubscriberOptions;
 use sdv::comms::dt::SubscriberStream;
 use sdv::comms::id::ServiceFqin;
@@ -26,8 +28,6 @@ use sdv::comms::sd::ServiceDiscoveryManager;
 use sdv::comms::sd::ServiceUnitChangeEvent::Registered;
 use sdv::comms::sd::ServiceUnitDefinition;
 use sdv::comms::sd::UnitType;
-use sdv::comms::ContextRef;
-use sdv_mw_rs_com_android_sdv_health_health_monitor_service_bundle::UnitType as MwUnitType;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::task::Context;
@@ -35,8 +35,8 @@ use std::task::Waker;
 use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
-use tracing::event;
 use tracing::Level;
+use tracing::event;
 
 const LOG_TAG: &str = "vm_health_sub";
 
@@ -93,6 +93,20 @@ async fn listen_to_health_report_source(
     Err(anyhow!("Report consuming loop unexpectedly exited"))
 }
 
+fn get_type_package_and_name<M: MessageFull>() -> (String, String) {
+    let descriptor = M::descriptor();
+    let full_name = descriptor.full_name(); // "my.package.name.MyMessage"
+    let message_name = descriptor.name().to_string(); // "MyMessage"
+
+    // Strip the message name and trailing dot to isolate the package
+    let package_name = if full_name.len() > message_name.len() {
+        full_name[..full_name.len() - message_name.len() - 1].to_string()
+    } else {
+        String::default()
+    };
+    (package_name, message_name)
+}
+
 async fn discover_health_reporters_and_launch_listeners<Fut>(
     context: ContextRef,
     listener_factory: impl Fn(ContextRef, ServiceUnitDefinition) -> Fut + std::marker::Send + 'static,
@@ -101,13 +115,10 @@ where
     Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
 {
     let sd = ServiceDiscoveryManager::new(context);
+    let (package, name) = get_type_package_and_name::<VmHealth>();
     let mut pub_events_stream = sd
         .subscribe_service_unit_change_by_type(
-            &UnitType::builder()
-                .set_service_bundle_name(VmHealth::SERVICE_BUNDLE)
-                .set_sdv_package_name(VmHealth::PACKAGE)
-                .set_unit_type_name(VmHealth::TYPENAME)
-                .build()?,
+            &UnitType::builder().set_sdv_package_name(package).set_unit_type_name(name).build()?,
         )
         .await?;
 

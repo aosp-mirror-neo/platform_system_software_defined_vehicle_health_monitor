@@ -32,6 +32,7 @@ rust_binary {
         "libsdv_mw_rs_com_android_sdv_sample_oem_health_monitored_second_sample_hm_bundle",
         "libsdv_mw_rs_comms",
         "libsdv_mw_rs_sdv_comms",
+        "libsdv_mw_clientlib",
         "libsdv_status_rs",
         "libtokio_util",
         "libtokio",
