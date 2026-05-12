@@ -36,21 +36,3 @@ service_bundle {
     capacity: 2
   }
 }
-
-service_bundle {
-
-  name: "SecondSampleHMBundle"
-
-  # Service bundle should register at HM for service heartbeat monitoring.
-  client {
-    service: "com.android.sdv.health.HealthMonitorRegistrationService"
-    channel: "health-monitor-registration-service"
-  }
-
-  # This bundle publishes heartbeats
-  publisher {
-    message: "com.android.sdv.health.ServiceHeartbeat"
-    topic: "sample-bundle-heartbeats"
-    capacity: 2
-  }
-}
