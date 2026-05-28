@@ -87,10 +87,12 @@ impl PowerStateReceiverFactoryImpl {
     fn connect_persistently_to_vpm(
         vpm_connection: Arc<impl BinderConnectionManager<dyn IPowerStateClientApi>>,
         tx: watch::Sender<PowerStateInfo>,
-        subscribe_to_power_state_report: impl Fn(&Strong<dyn IPowerStateClientApi>, &Strong<dyn IPowerStateReportListener>)
-            + Send
-            + Sync
-            + 'static,
+        subscribe_to_power_state_report: impl Fn(
+            &Strong<dyn IPowerStateClientApi>,
+            &Strong<dyn IPowerStateReportListener>,
+        ) + Send
+        + Sync
+        + 'static,
     ) {
         let power_state_report_listener = BnPowerStateReportListener::new_binder(
             PowerStateUpdater::new(tx),
@@ -153,6 +155,7 @@ impl PowerStateUpdater {
 
     fn update(&self, power_event: &PowerStateReport) -> Result<(), &str> {
         let mut res = Ok(());
+        info!("Received VPM report: {power_event:?}");
         self.tx.send_modify(|state| match power_event {
             &PowerStateReport::SUSPEND_TO_RAM_POST_FINISH
             | &PowerStateReport::SUSPEND_TO_DISK_POST_FINISH => {
@@ -213,8 +216,8 @@ mod tests {
     }
 
     #[test]
-    fn test_subscribe_power_state_report_subscribes_and_also_reports_current_power_state_to_listener(
-    ) {
+    fn test_subscribe_power_state_report_subscribes_and_also_reports_current_power_state_to_listener()
+     {
         let mut mock_power_state_client = MockPowerStateClientApi::new();
         mock_power_state_client
             .expect_subscribeToPowerStateReport()

@@ -22,12 +22,12 @@ use crate::read_sys_prop::get_agent_binder_timeout;
 use binder::IBinder;
 use binder::SpIBinder;
 use health_api::health_monitor_config::BinderServiceAgent;
-use log::{error, warn};
+use log::{error, info, warn};
 use sdv_debug_utils::DumpStateReporter;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::sync::watch::Receiver;
@@ -121,10 +121,17 @@ impl<T: BinderInteraction> AgentHealthMonitor<T> {
         };
 
         let mut death_recipient = T::create_death_callback({
+            let binder_interface = Arc::clone(&binder_interface);
             move || {
+                let stage = power_state_rx.borrow().stage;
+                info!(
+                    "Death recipient fired for agent {binder_interface}. Current power stage: {stage:?}"
+                );
                 // If we are shutting down, we don't need to report agents that are getting terminated.
-                if !matches!(power_state_rx.borrow().stage, PowerState::ShuttingDown) {
-                    warn!("Critical agent has died");
+                if !matches!(stage, PowerState::ShuttingDown) {
+                    warn!(
+                        "Critical agent has died: {binder_interface}, stage reported is {stage:?}."
+                    );
                     agents_health_state_holder.store(false, Ordering::SeqCst);
                 }
             }

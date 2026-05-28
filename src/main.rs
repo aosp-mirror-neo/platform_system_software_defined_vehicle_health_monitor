@@ -81,7 +81,7 @@ async fn main() -> anyhow::Result<()> {
     let hb_monitor_factory = HeartbeatMonitorFactoryImpl::<CommsImpl>::new(
         context,
         Arc::clone(&sd),
-        Arc::new(PowerStateReceiverFactoryImpl::new()),
+        power_state_receiver_factory,
     );
 
     let sbr_config_repo = Arc::new(ImplicitMonitoringConfigRepo::new(vm_name));
