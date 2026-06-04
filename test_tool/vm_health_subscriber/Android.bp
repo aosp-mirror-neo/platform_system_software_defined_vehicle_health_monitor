@@ -28,11 +28,12 @@ rust_binary {
         "liblog_rust",
         "libtracing",
         "libsdv_tracing_rust",
-        "libsdv_mw_rs_com_android_sdv_health_health_monitor_service_bundle",
         "libtokio",
         "libsdv_rs",
         "libbinder_rs",
         "libhealth_api",
         "libfutures",
+        "libsdv_mw_rs_sdv_comms",
+        "libprotobuf",
     ],
 }

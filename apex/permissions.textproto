@@ -18,17 +18,17 @@
 
 publisher {
     message: "com.android.sdv.health.VmHealth"
-    topic: "com-android-sdv-health-vm-health-unique"
+    topic: "vm-health"
 }
 
 server {
     service: "com.android.sdv.health.HealthMonitorRegistrationService"
-    channel: "com-android-sdv-health-health-monitor-registration-service"
+    channel: "health-monitor-registration-service"
 }
 
 server {
     service: "com.android.sdv.health.HealthMonitorService"
-    channel: "com-android-sdv-health-health-monitor-service"
+    channel: "health-monitor-service"
 }
 
 subscriber {

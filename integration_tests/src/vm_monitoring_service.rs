@@ -18,10 +18,13 @@ use std::sync::Arc;
 use com_android_sdv_health_health_monitor_service_rpc::Client as HealthMonitorClient;
 use health_api::health_topic::VmHealth;
 use sdv_comms::{id::ServiceFqin, ContextRef};
+use sdv_mw_clientlib::create_subscriber;
 use sdv_mw_rs_com_android_sdv_sample_oem_health_monitoring_vm_hm_bundle::{
-    subscriber::Variant, VmHMBundle,
+    SubscriberDescriptors
 };
-use sdv_mw_rs_comms::{ClientOptions, RpcClient, SubscribeOptions, Subscriber, UnitName};
+use sdv_mw_rs_comms::{
+    ClientAttributes, ClientOptions, Communicate, RpcClient, SubscribeOptions, Subscriber, UnitName,
+};
 use sdv_mw_rs_sdv_comms::SdvComms;
 
 pub struct VmMonitoringService {
@@ -31,28 +34,6 @@ pub struct VmMonitoringService {
 
 impl VmMonitoringService {
     pub async fn new() -> Self {
-        let mut bundle: VmHMBundle = Self::new_service_bundle().await;
-        let dt_subscriber: Subscriber<VmHealth> = bundle
-            .create_subscriber(Variant::<VmHealth>::UNIQUE, &SubscribeOptions::default())
-            .await
-            .expect("Failed to create DT subscriber");
-        let hm_client: HealthMonitorClient = bundle
-            .create_rpc_client::<HealthMonitorClient>(
-                UnitName::builder()
-                    .package_name("com.android.sdv.health")
-                    .bundle_name("HealthMonitorServiceBundle")
-                    .service_unit_name(HealthMonitorClient::DEFAULT_UNIT_NAME)
-                    .build()
-                    .unwrap(),
-                ClientOptions::default(),
-            )
-            .await
-            .expect("Failed to create health monitor client");
-
-        Self { dt_subscriber, hm_client }
-    }
-
-    async fn new_service_bundle() -> VmHMBundle {
         let fqin = ServiceFqin::builder()
             .sdv_vm_name("vm")
             .sdv_package_name("com.android.sdv.sample.oem.health.monitoring")
@@ -61,6 +42,37 @@ impl VmMonitoringService {
             .build()
             .unwrap();
         let comms = Arc::new(SdvComms { context: ContextRef::create(fqin) });
-        VmHMBundle::new(comms).await.unwrap()
+
+        let dt_subscriber = create_subscriber(
+            &*comms,
+            SubscriberDescriptors::<VmHealth>::VM_HEALTH,
+            &SubscribeOptions::default(),
+        )
+        .await
+        .expect("Failed to create DT subscriber");
+
+        let fqin = comms.context.get_self_fqin();
+        let vm_name = fqin.get_sdv_vm_name();
+        let server_unit_name = UnitName::builder()
+            .vm_name(vm_name)
+            .package_name("com.android.sdv.health")
+            .bundle_name("HealthMonitorServiceBundle")
+            .service_unit_name("health-monitor-service")
+            .build()
+            .expect("Invalid server UnitName");
+
+        let attributes = ClientAttributes::builder()
+            .server_name(server_unit_name)
+            .client_options(ClientOptions::default())
+            .build()
+            .expect("Failed to build ClientAttributes");
+
+        let hm_client = comms
+            .create_client_transport(&attributes)
+            .await
+            .map(HealthMonitorClient::new)
+            .expect("Failed to create health monitor client");
+
+        Self { dt_subscriber, hm_client }
     }
 }

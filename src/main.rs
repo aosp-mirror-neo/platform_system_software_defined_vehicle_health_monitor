@@ -18,7 +18,7 @@ use health_api::health_topic::VmHealth;
 use log::{debug, error, info};
 use rustutils::android::system_properties;
 use sdv_comms::sd::ServiceDiscoveryManager;
-use sdv_comms::{id::ServiceFqin, ContextRef};
+use sdv_comms::{ContextRef, id::ServiceFqin};
 use sdv_debug_utils::DebugBinderConnection;
 use sdv_health_monitor::agent_monitor::create_agent_monitor_entries;
 use sdv_health_monitor::commstack_trait::CommsImpl;
@@ -30,17 +30,18 @@ use sdv_health_monitor::power_state::PowerStateReceiverFactoryImpl;
 use sdv_health_monitor::qos_registration_listener::QosRegistrationListener;
 use sdv_health_monitor::sb_recovery_listener::SbRecoveryEventSourceImpl;
 use sdv_health_monitor::{
-    authorization::AuthorizationImpl, hb_monitor_factory::HeartbeatMonitorFactoryImpl,
-    vm_config::Config, HealthMonitor,
+    HealthMonitor, authorization::AuthorizationImpl,
+    hb_monitor_factory::HeartbeatMonitorFactoryImpl, vm_config::Config,
 };
-use sdv_mw_rs_com_android_sdv_health_health_monitor_service_bundle::{
-    publisher, HealthMonitorServiceBundle,
-};
+use sdv_mw_clientlib::PublisherDescriptor;
+use sdv_mw_clientlib::create_publisher;
+use sdv_mw_rs_com_android_sdv_health_health_monitor_service_bundle::HealthMonitorServiceBundle;
+use sdv_mw_rs_com_android_sdv_health_health_monitor_service_bundle::PublisherDescriptors;
 use sdv_mw_rs_sdv_comms::SdvComms;
 use std::future;
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use tracing::{event, info_span, Level};
+use tracing::{Level, event, info_span};
 static LOG_TAG: &str = "sdv_hm";
 
 static BINDER_TAG: &str = "hm"; // see agent's SELinux policies
@@ -103,16 +104,23 @@ async fn main() -> anyhow::Result<()> {
     dm.add_reporter("Health monitor", &hm);
 
     let (_mw, vm_health_publisher) = {
-        let comms = Arc::new(SdvComms { context });
         let authorization = AuthorizationImpl::new(id);
         let hb_registration_listener =
             Arc::new(HBRegistrationListener::new(hb_registration_commands_tx, authorization));
-        let mut mw = HealthMonitorServiceBundle::new(comms, (hb_registration_listener, hm.clone()))
+        let mw = HealthMonitorServiceBundle::builder()
+            .set_comms(Arc::new(SdvComms { context }))
+            .set_server_health_monitor_registration_service(hb_registration_listener)
+            .set_server_health_monitor_service(hm.clone())
+            .build()
             .await
             .map_err(|e| anyhow!("Could not create middleware bundle: {:?}", e))?;
-        let publisher = mw
-            .take_publisher(publisher::Variant::<VmHealth>::UNIQUE)
-            .ok_or_else(|| anyhow!("Could not take publisher from mw"))?;
+
+        let publisher = create_publisher::<PublisherDescriptor<VmHealth>>(
+            &SdvComms { context },
+            PublisherDescriptors::<VmHealth>::VM_HEALTH,
+        )
+        .await?;
+
         dm.set_agent_state("VM Health Reports publisher created");
         (mw, Box::new(publisher))
     };

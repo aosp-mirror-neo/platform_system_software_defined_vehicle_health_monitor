@@ -50,7 +50,7 @@ service_bundle {
   # This bundle publishes heartbeats
   publisher {
     message: "com.android.sdv.health.ServiceHeartbeat"
-    topic: "second-sample-bundle-heartbeats"
+    topic: "sample-bundle-heartbeats"
     capacity: 2
   }
 }

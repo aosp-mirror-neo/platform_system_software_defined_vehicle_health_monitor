@@ -24,16 +24,21 @@
 //! * `StartHeartbeatsPublishing`: Starts publishing heartbeat messages.
 //! * `StopHeartbeatsPublishing`: Stops publishing heartbeat messages.
 use std::sync::{Arc, Mutex};
-use std::{io::stdin, str::FromStr};
+use std::{
+    io::stdin,
+    str::FromStr,
+};
 
 use com_android_sdv_health_health_monitor_registration_service_rpc::Client as HealthMonitorRegistrationServiceClient;
 use health_api::health_config::HealthConfiguration;
 use health_api::health_monitor_registration_service::*;
 use health_api::health_topic::ServiceHeartbeat;
 use protobuf::well_known_types::timestamp::Timestamp;
-use sdv_comms::id::ServiceFqin;
 use sdv_comms::ContextRef;
-use sdv_mw_rs_com_android_sdv_sample_oem_health_monitored_sample_hm_bundle::SampleHMBundle;
+use sdv_comms::id::ServiceFqin;
+use sdv_mw_clientlib::PublisherDescriptor;
+use sdv_mw_clientlib::create_publisher;
+use sdv_mw_rs_com_android_sdv_sample_oem_health_monitored_sample_hm_bundle::PublisherDescriptors;
 use sdv_mw_rs_comms::{Communicate, Publisher, RpcClient};
 use sdv_mw_rs_sdv_comms::SdvComms;
 use std::sync::atomic::AtomicBool;
@@ -50,7 +55,6 @@ const STOP_HEARTBEATS_PUBLISHING_CMD: &str = "StopHeartbeatsPublishing";
 async fn main() {
     println!("Starting a monitored service bundle");
     println!("Enter the bundle's FQIN");
-
     let fqin = read_line();
     let fqin = match ServiceFqin::from_str(fqin.as_str()) {
         Ok(x) => x,
@@ -59,8 +63,8 @@ async fn main() {
         }
     };
 
-    let comms = Arc::new(SdvComms { context: ContextRef::create(fqin) });
-    let dt_publisher: Mutex<Publisher<ServiceHeartbeat>> = new_dt_publisher(comms.clone()).await;
+    let context = ContextRef::create(fqin);
+    let dt_publisher: Mutex<Publisher<ServiceHeartbeat>> = new_dt_publisher(context).await;
     let should_publish_heartbeats = Arc::new(AtomicBool::new(false));
     let should_publish_heartbeats_clone = should_publish_heartbeats.clone();
 
@@ -81,11 +85,11 @@ async fn main() {
         match input.as_str() {
             REGISTER_CONFIGURATION_CMD => {
                 println!("Registering monitoring configuration");
-                register_health_config(comms.clone(), health_config.clone()).await;
+                register_health_config(context, health_config.clone()).await;
             }
             DEREGISTER_CONFIGURATION_CMD => {
                 println!("Deregistering configuration");
-                deregister_health_config(comms.clone()).await;
+                deregister_health_config(context).await;
             }
             START_HEARTBEATS_PUBLISHING_CMD => {
                 println!("Publishing heartbeats");
@@ -123,21 +127,22 @@ async fn publish_heartbeat_loop(
     }
 }
 
-async fn new_dt_publisher(comms: Arc<SdvComms>) -> Mutex<Publisher<ServiceHeartbeat>> {
-    let mut bundle: SampleHMBundle = SampleHMBundle::new(comms).await.unwrap();
-    Mutex::new(bundle
-        .take_publisher::<ServiceHeartbeat>(
-            sdv_mw_rs_com_android_sdv_sample_oem_health_monitored_sample_hm_bundle::publisher::Variant::UNIQUE,
-        )
-        .unwrap())
+async fn new_dt_publisher(context: ContextRef) -> Mutex<Publisher<ServiceHeartbeat>> {
+    let publisher = create_publisher::<PublisherDescriptor<ServiceHeartbeat>>(
+        &SdvComms { context },
+        PublisherDescriptors::<ServiceHeartbeat>::SAMPLE_BUNDLE_HEARTBEATS,
+    )
+    .await
+    .unwrap();
+    Mutex::new(publisher)
 }
 
-async fn register_health_config(comms: Arc<SdvComms>, health_configuration: HealthConfiguration) {
+async fn register_health_config(context: ContextRef, health_configuration: HealthConfiguration) {
     let unit_name = sdv_mw_rs_comms::UnitName::builder()
-        .vm_name(comms.context.get_self_fqin().get_sdv_vm_name().to_string())
+        .vm_name(context.get_self_fqin().get_sdv_vm_name().to_string())
         .package_name("com.android.sdv.health".to_string())
         .bundle_name("HealthMonitorServiceBundle".to_string())
-        .service_unit_name(HealthMonitorRegistrationServiceClient::DEFAULT_UNIT_NAME.to_string())
+        .service_unit_name("health-monitor-registration-service".to_string())
         .build()
         .unwrap();
 
@@ -145,7 +150,7 @@ async fn register_health_config(comms: Arc<SdvComms>, health_configuration: Heal
         sdv_mw_rs_comms::ClientAttributes::builder().server_name(unit_name).build().unwrap();
 
     let client = HealthMonitorRegistrationServiceClient::new(
-        comms.create_client_transport(&attributes).await.unwrap(),
+        SdvComms { context }.create_client_transport(&attributes).await.unwrap(),
     );
     client
         .RegisterConfiguration(&RegisterConfigurationRequest {
@@ -156,12 +161,12 @@ async fn register_health_config(comms: Arc<SdvComms>, health_configuration: Heal
         .unwrap();
 }
 
-async fn deregister_health_config(comms: Arc<SdvComms>) {
+async fn deregister_health_config(context: ContextRef) {
     let unit_name = sdv_mw_rs_comms::UnitName::builder()
-        .vm_name(comms.context.get_self_fqin().get_sdv_vm_name().to_string())
+        .vm_name(context.get_self_fqin().get_sdv_vm_name().to_string())
         .package_name("com.android.sdv.health".to_string())
         .bundle_name("HealthMonitorServiceBundle".to_string())
-        .service_unit_name(HealthMonitorRegistrationServiceClient::DEFAULT_UNIT_NAME.to_string())
+        .service_unit_name("health-monitor-registration-service".to_string())
         .build()
         .unwrap();
 
@@ -169,7 +174,7 @@ async fn deregister_health_config(comms: Arc<SdvComms>) {
         sdv_mw_rs_comms::ClientAttributes::builder().server_name(unit_name).build().unwrap();
 
     let client = HealthMonitorRegistrationServiceClient::new(
-        comms.create_client_transport(&attributes).await.unwrap(),
+        SdvComms { context }.create_client_transport(&attributes).await.unwrap(),
     );
     client
         .UnregisterConfiguration(&UnregisterConfigurationRequest { ..Default::default() })

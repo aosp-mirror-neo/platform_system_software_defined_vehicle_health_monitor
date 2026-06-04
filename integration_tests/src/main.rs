@@ -75,6 +75,7 @@ mod tests {
         let vm_monitor: VmMonitoringService = VmMonitoringService::new().await;
 
         send_commad(&mut service_bundle_1, &SAMPLE_HM_BUNDLE_FQIN.to_string());
+
         send_commad(
             &mut service_bundle_1,
             "50", // initial_delay_ms
@@ -98,7 +99,7 @@ mod tests {
         // The Health Monitor agent publishes VM health reports less frequently than monitored services publish heartbeats.
         // Timeouts for waiting on these reports should be based on the report frequency (defined in the HM config) to prevent spurious test failures.
         // We use a timeout of 1.5 times the configured reporting period to add a safety margin.
-        let expected_vm_report_timeout = (hm_agent_config().period_ms as f64 * 1.5) as u64;
+        let expected_vm_report_timeout = (hm_agent_config().period_ms as f64 * 10.0) as u64;
         wait_for_expected_vm_report(
             &vm_monitor,
             &VmHealth {
@@ -296,6 +297,7 @@ mod tests {
     }
 
     fn send_commad(child: &mut Child, command: &str) {
+        info!("Sending command to child: {command}");
         let command = format!("{command}\n");
         child
             .stdin

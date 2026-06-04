@@ -35,6 +35,7 @@ rust_binary {
         "libsdv_log_rust",
         "libsdv_mw_rs_com_android_sdv_health_health_monitor_service_bundle",
         "libsdv_mw_rs_sdv_comms",
+        "libsdv_mw_clientlib",
         "libtokio",
         "libbinder_rs",
         "libsdv_health_monitor_flags",

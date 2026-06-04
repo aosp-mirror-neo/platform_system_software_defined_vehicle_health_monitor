@@ -48,7 +48,7 @@ genrule {
         " --catalog-path system/software_defined_vehicle/health_monitor/catalog" +
         " --output-path $(genDir) " +
         " --package-name com.android.sdv.health" +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
@@ -80,7 +80,7 @@ genrule {
         " --catalog-path system/software_defined_vehicle/health_monitor/catalog" +
         " --output-path $(genDir) " +
         " --package-name com.android.sdv.sample.oem.health.monitored" +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
@@ -112,7 +112,7 @@ genrule {
         " --catalog-path system/software_defined_vehicle/health_monitor/catalog" +
         " --output-path $(genDir) " +
         " --package-name com.android.sdv.sample.oem.health.monitoring" +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
@@ -145,40 +145,7 @@ genrule {
         " --output-path $(genDir) " +
         " --package-name com.android.sdv.health" +
         " --service-bundle-name HealthMonitorServiceBundle" +
-        " --target-api pdk29",
-    out: [
-        "vsidl-config.binpb",
-    ],
-}
-
-// Pre-compiled file with VSIDL schemas for com.android.sdv.health.FakeBundle.
-//
-// DEPRECATED: you should use "com.android.sdv.health-vsidl-config.binpb" prebuilt_etc instead
-// Usage: add the following line to com.android.sdv.health.FakeBundle manifest declaration:
-// + vsidl_schemas_path: "etc/vsidl_provider/FakeBundle-vsidl-config.binpb"
-prebuilt_etc {
-    name: "com.android.sdv.health.FakeBundle-vsidl-config.binpb",
-    filename: "FakeBundle-vsidl-config.binpb",
-    sub_dir: "vsidl_provider",
-    src: ":generate_vsidl_files_single_bundle_com.android.sdv.health.FakeBundle{vsidl-config.binpb}",
-    installable: false,
-}
-
-genrule {
-    name: "generate_vsidl_files_single_bundle_com.android.sdv.health.FakeBundle",
-    tools: ["vsidl_rc_generator"],
-    srcs: [
-        ":sdv_v1_catalog_files",
-        ":sdv_vsidl_v1_protos",
-        ":libhealth_vsidl_with_bp_file",
-    ],
-    cmd: "$(location vsidl_rc_generator) " +
-        " --vsidl-path  system/software_defined_vehicle/vsidl/language/src/protos" +
-        " --catalog-path system/software_defined_vehicle/health_monitor/catalog" +
-        " --output-path $(genDir) " +
-        " --package-name com.android.sdv.health" +
-        " --service-bundle-name FakeBundle" +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
@@ -211,7 +178,7 @@ genrule {
         " --output-path $(genDir) " +
         " --package-name com.android.sdv.sample.oem.health.monitored" +
         " --service-bundle-name SampleHMBundle" +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
@@ -244,7 +211,7 @@ genrule {
         " --output-path $(genDir) " +
         " --package-name com.android.sdv.sample.oem.health.monitored" +
         " --service-bundle-name SecondSampleHMBundle" +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
@@ -277,7 +244,7 @@ genrule {
         " --output-path $(genDir) " +
         " --package-name com.android.sdv.sample.oem.health.monitoring" +
         " --service-bundle-name VmHMBundle" +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
@@ -307,7 +274,7 @@ genrule {
         " --vsidl-path  system/software_defined_vehicle/vsidl/language/src/protos" +
         " --catalog-path system/software_defined_vehicle/health_monitor/catalog" +
         " --output-path $(genDir) " +
-        " --target-api pdk29",
+        " --target-api latest",
     out: [
         "vsidl-config.binpb",
     ],
