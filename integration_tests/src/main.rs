@@ -74,27 +74,26 @@ mod tests {
         info!("Verifying initial VM health reports VM is healthy.");
         let vm_monitor: VmMonitoringService = VmMonitoringService::new().await;
 
-        send_commad(&mut service_bundle_1, &SAMPLE_HM_BUNDLE_FQIN.to_string());
-
-        send_commad(
+        send_command(&mut service_bundle_1, &SAMPLE_HM_BUNDLE_FQIN.to_string());
+        send_command(
             &mut service_bundle_1,
             "50", // initial_delay_ms
         );
-        send_commad(
+        send_command(
             &mut service_bundle_1,
             "5", // task_duration_ms
         );
-        send_commad(
+        send_command(
             &mut service_bundle_1,
             "1", // num_periods
         );
-        send_commad(
+        send_command(
             &mut service_bundle_1,
             "5", // period_ms
         );
 
-        send_commad(&mut service_bundle_1, "RegisterConfiguration");
-        send_commad(&mut service_bundle_1, "StartHeartbeatsPublishing");
+        send_command(&mut service_bundle_1, "RegisterConfiguration");
+        send_command(&mut service_bundle_1, "StartHeartbeatsPublishing");
 
         // The Health Monitor agent publishes VM health reports less frequently than monitored services publish heartbeats.
         // Timeouts for waiting on these reports should be based on the report frequency (defined in the HM config) to prevent spurious test failures.
@@ -112,27 +111,27 @@ mod tests {
         .expect("Failed to find expected VmHealth report");
 
         let mut service_bundle_2 = monitored_service_cmd();
-        send_commad(&mut service_bundle_2, &SECOND_SAMPLE_HM_BUNDLE_FQIN.to_string());
+        send_command(&mut service_bundle_2, &SECOND_SAMPLE_HM_BUNDLE_FQIN.to_string());
 
-        send_commad(
+        send_command(
             &mut service_bundle_2,
             "50", // initial_delay_ms
         );
-        send_commad(
+        send_command(
             &mut service_bundle_2,
             "10", // task_duration_ms
         );
-        send_commad(
+        send_command(
             &mut service_bundle_2,
             "1", // num_periods
         );
-        send_commad(
+        send_command(
             &mut service_bundle_2,
             "10", // period_ms
         );
 
-        send_commad(&mut service_bundle_2, "RegisterConfiguration");
-        send_commad(&mut service_bundle_2, "StartHeartbeatsPublishing");
+        send_command(&mut service_bundle_2, "RegisterConfiguration");
+        send_command(&mut service_bundle_2, "StartHeartbeatsPublishing");
 
         info!("Verifying VM health reports all monitored service bundles are healthy.");
         wait_for_expected_vm_report(
@@ -148,7 +147,7 @@ mod tests {
 
         info!("Stopping first service bundle heartbeats publishing");
         // Stop publishing heartbeats for the first monitored service bundle to simulate an unhealthy state.
-        send_commad(&mut service_bundle_1, "StopHeartbeatsPublishing");
+        send_command(&mut service_bundle_1, "StopHeartbeatsPublishing");
 
         info!("Waiting for bad vm report");
         // Wait for the Health Monitor to detect the unhealthy state and publish an updated VM report.
@@ -164,8 +163,8 @@ mod tests {
         .expect("Failed to find expected VmHealth report");
 
         info!(
-        "Checking that ListUnhealthyMonitoredServiceBundles returns the expected unhealthy service"
-    );
+            "Checking that ListUnhealthyMonitoredServiceBundles returns the expected unhealthy service"
+        );
         // Query the Health Monitor for the list of unhealthy service bundles and verify that only
         // the first monitored service bundle is reported as unhealthy.
         let unhealthy_services: ListUnhealthyMonitoredServiceBundlesResponse = vm_monitor
@@ -180,7 +179,7 @@ mod tests {
         assert_eq!(unhealthy_services.fqin[0], SAMPLE_HM_BUNDLE_FQIN.to_string(),);
 
         info!("Resuming first service bundle heartbeats publishing");
-        send_commad(&mut service_bundle_1, "StartHeartbeatsPublishing");
+        send_command(&mut service_bundle_1, "StartHeartbeatsPublishing");
 
         info!("Waiting for vm to recover");
         wait_for_expected_vm_report(
@@ -195,7 +194,7 @@ mod tests {
         .expect("Failed to find expected VmHealth report");
 
         info!("Stopping second service bundle heartbeats publishing");
-        send_commad(&mut service_bundle_2, "StopHeartbeatsPublishing");
+        send_command(&mut service_bundle_2, "StopHeartbeatsPublishing");
 
         info!("Waiting for vm to fail again");
         wait_for_expected_vm_report(
@@ -210,8 +209,8 @@ mod tests {
         .expect("Failed to find expected VmHealth report");
 
         info!(
-        "Checking that ListUnhealthyMonitoredServiceBundles returns the expected unhealthy service"
-    );
+            "Checking that ListUnhealthyMonitoredServiceBundles returns the expected unhealthy service"
+        );
         let unhealthy_services: ListUnhealthyMonitoredServiceBundlesResponse = vm_monitor
             .hm_client
             .ListUnhealthyMonitoredServiceBundles(
@@ -224,7 +223,7 @@ mod tests {
         assert_eq!(unhealthy_services.fqin[0], SECOND_SAMPLE_HM_BUNDLE_FQIN.to_string(),);
 
         info!("Resuming second service bundle heartbeats publishing");
-        send_commad(&mut service_bundle_2, "StartHeartbeatsPublishing");
+        send_command(&mut service_bundle_2, "StartHeartbeatsPublishing");
 
         info!("Waiting for vm to recover again");
         wait_for_expected_vm_report(
@@ -271,7 +270,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
 
             if start_time.elapsed().as_millis() > millis_timeout as u128 {
-                return Err(format!("Timeout exceeded while waiting for expected VM health report.  Waited for {millis_timeout}ms"));
+                return Err(format!(
+                    "Timeout exceeded while waiting for expected VM health report.  Waited for {millis_timeout}ms"
+                ));
             }
         }
 
@@ -296,8 +297,7 @@ mod tests {
             .expect("Failed to read health monitor configuration")
     }
 
-    fn send_commad(child: &mut Child, command: &str) {
-        info!("Sending command to child: {command}");
+    fn send_command(child: &mut Child, command: &str) {
         let command = format!("{command}\n");
         child
             .stdin
