@@ -47,7 +47,6 @@ rust_binary {
         "libasync_trait",
     ],
     ld_flags: ["-Wl,--no-as-needed"],
-    system_ext_specific: true,
 }
 
 rust_library {
