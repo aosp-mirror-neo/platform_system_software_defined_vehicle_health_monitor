@@ -17,11 +17,9 @@ use std::sync::Arc;
 
 use com_android_sdv_health_health_monitor_service_rpc::Client as HealthMonitorClient;
 use health_api::health_topic::VmHealth;
-use sdv_comms::{id::ServiceFqin, ContextRef};
+use sdv_comms::{ContextRef, id::ServiceFqin};
 use sdv_mw_clientlib::create_subscriber;
-use sdv_mw_rs_com_android_sdv_sample_oem_health_monitoring_vm_hm_bundle::{
-    SubscriberDescriptors
-};
+use sdv_mw_rs_com_android_sdv_sample_oem_health_monitoring_vm_hm_bundle::SubscriberDescriptors;
 use sdv_mw_rs_comms::{
     ClientAttributes, ClientOptions, Communicate, RpcClient, SubscribeOptions, Subscriber, UnitName,
 };

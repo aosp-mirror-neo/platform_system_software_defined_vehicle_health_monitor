@@ -14,9 +14,9 @@
 
 use crate::hb_config::HeartbeatMonitoringConfig;
 use crate::qos_config::QosConfig;
-use binder::Strong;
+use binder_tokio::Tokio;
 use google_sdv_service_bundles_registry::aidl::google::sdv::service_bundles_registry::IRegistry::{
-    BpRegistry, IRegistry,
+    BpRegistry, IRegistry, IRegistryAsync,
 };
 use google_sdv_service_bundles_registry::aidl::google::sdv::service_bundles_registry::ServiceBundleMetadata::ServiceBundleMetadata;
 use health_api::health_config::ServiceBundleHealthConfiguration;
@@ -47,22 +47,21 @@ impl ImplicitMonitoringConfigRepo {
         ImplicitMonitoringConfigRepo { data: OnceCell::default(), vm_name }
     }
 
+    // NOTE: without blocking async runtime, this future completes only when
+    // sbr binder is available. This means that monitoring (both qos and
+    // implicit aliveness monitoring) can effectively start only after
+    // Service Bundle Registry is operational.
     async fn get_sb_instance_config(
         &self,
         fqin: &ServiceFqin,
     ) -> SdvResult<Option<&InstanceConfig>> {
         let vm_name = self.vm_name;
         self.data
-            .get_or_try_init(|| async {
-                tokio::task::spawn_blocking(move || {
-                    retrieve_implicit_health_config_from_sbr(get_bundle_metadata, vm_name)
-                })
-                .await
-                .map_err(|e| {
-                    SdvStatus::with_message(SdvStatusCode::Internal, format!("JoinError: {e}"))
-                })
+            .get_or_init(|| async {
+                let metadata = get_bundle_metadata().await;
+                retrieve_implicit_health_config_from_sbr(metadata, vm_name)
             })
-            .await?
+            .await
             .get(fqin)
             .pipe(Ok)
     }
@@ -82,12 +81,11 @@ impl ImplicitMonitoringConfigRepo {
     }
 }
 
-/// NOTE: might block thread. Use separate run_blocking
 fn retrieve_implicit_health_config_from_sbr(
-    get_bundle_metadata: impl FnOnce() -> Vec<ServiceBundleMetadata>,
+    metadata: Vec<ServiceBundleMetadata>,
     vm_name: &str,
 ) -> HashMap<ServiceFqin, InstanceConfig> {
-    get_bundle_metadata()
+    metadata
         .into_iter()
         .filter_map(|metadata| {
             if let Some(path) = metadata.healthConfigPath {
@@ -160,47 +158,39 @@ fn parse_bundle_health_config(path: &str) -> SdvResult<HashMap<String, InstanceC
         .map(|(k, hb_config, qos_config)| (k, InstanceConfig { hb_config, qos_config }))
         .collect::<HashMap<_, _>>();
 
-    if !map.is_empty() {
-        Ok(map)
-    } else {
-        Err(SdvStatus::new(SdvStatusCode::NotFound))
-    }
+    if !map.is_empty() { Ok(map) } else { Err(SdvStatus::new(SdvStatusCode::NotFound)) }
 }
 
 const SBR_RETRY_COOLDOWN: Duration = Duration::from_secs(3);
 
-/// Gets metadata of all service bundles once, dropping binder connection afterwards
-/// NOTE: blocking function.  Call from appropriate thread
-fn get_bundle_metadata() -> Vec<ServiceBundleMetadata> {
-    let sbr_binder: Strong<dyn IRegistry> = retry_forever_until_ok(
-        || {
-            let descriptor = <BpRegistry as IRegistry>::get_descriptor().to_owned() + "/default";
-            Ok(binder::wait_for_interface::<dyn IRegistry>(&descriptor)?)
-        },
-        SBR_RETRY_COOLDOWN,
-        "Error fetching SBR binder interface",
-    );
-    retry_forever_until_ok(
-        move || Ok(sbr_binder.getAvailableServiceBundlesMetadata()?),
-        SBR_RETRY_COOLDOWN,
-        "Error retrieving SB manifests from SBR binder",
-    )
-}
-
-fn retry_forever_until_ok<T>(
-    mut logic: impl FnMut() -> anyhow::Result<T>,
-    cooldown: Duration,
-    err_explanation: &str,
-) -> T {
+async fn get_bundle_metadata() -> Vec<ServiceBundleMetadata> {
     loop {
-        let res: anyhow::Result<T> = logic();
-        match res {
-            Ok(res) => {
-                return res;
-            }
+        let descriptor = <BpRegistry as IRegistry>::get_descriptor().to_owned() + "/default";
+
+        let sbr_binder = match binder_tokio::wait_for_interface::<dyn IRegistryAsync<Tokio>>(
+            &descriptor,
+        )
+        .await
+        {
+            Ok(binder) => binder,
             Err(e) => {
-                warn!("{}: Failure: {}. Retrying in {:?}", e, err_explanation, cooldown);
-                std::thread::sleep(cooldown);
+                error!(
+                    "Failed to get SBR interface: {:?}. Retrying in {:?}",
+                    e, SBR_RETRY_COOLDOWN
+                );
+                tokio::time::sleep(SBR_RETRY_COOLDOWN).await;
+                continue;
+            }
+        };
+
+        match sbr_binder.getAvailableServiceBundlesMetadata().await {
+            Ok(metadata) => return metadata,
+            Err(e) => {
+                error!(
+                    "Error retrieving SB manifests from SBR binder: {}. Retrying in {:?}",
+                    e, SBR_RETRY_COOLDOWN
+                );
+                tokio::time::sleep(SBR_RETRY_COOLDOWN).await;
             }
         }
     }
@@ -209,7 +199,6 @@ fn retry_forever_until_ok<T>(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use anyhow::anyhow;
 
     pub mod utils {
         use super::*;
@@ -406,7 +395,7 @@ pub mod tests {
         ]);
 
         // ACT
-        let config_db = retrieve_implicit_health_config_from_sbr(move || metadata, "testvm");
+        let config_db = retrieve_implicit_health_config_from_sbr(metadata, "testvm");
 
         // ASSERT
         assert!(config_db.contains_key(&fqin1));
@@ -414,27 +403,5 @@ pub mod tests {
         assert!(config_db.contains_key(&fqin3));
         assert!(config_db.contains_key(&fqin4));
         assert!(!config_db.contains_key(&fqin5));
-    }
-
-    #[test]
-    fn test_retry_forever_until_ok() {
-        const MAX_TIMES: i32 = 3;
-        let mut times_called = 0;
-        let logic = || {
-            times_called += 1;
-            if times_called == MAX_TIMES {
-                Ok(())
-            } else {
-                Err(anyhow!("err"))
-            }
-        };
-
-        retry_forever_until_ok(
-            logic,
-            Duration::from_millis(1),
-            "logic failed. This is expected, 3 times",
-        );
-
-        assert!(times_called == MAX_TIMES, "retry_forever_until_ok is broken");
     }
 }

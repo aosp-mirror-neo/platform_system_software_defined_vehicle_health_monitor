@@ -20,7 +20,6 @@ package {
 rust_binary {
     name: "test_vm_health_subscriber",
     srcs: ["main.rs"],
-    system_ext_specific: true,
     rustlibs: [
         "libanyhow",
         "libsdv_comms_rs",
