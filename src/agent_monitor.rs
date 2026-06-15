@@ -130,7 +130,7 @@ impl<T: BinderInteraction> AgentHealthMonitor<T> {
                 // If we are shutting down, we don't need to report agents that are getting terminated.
                 if !matches!(stage, PowerState::ShuttingDown) {
                     warn!(
-                        "Critical agent has died: {binder_interface}, stage reported is {stage:?}."
+                        "Critical agent has died: {binder_interface}, stage reported is {stage:?}. (TEST_LOG)"
                     );
                     agents_health_state_holder.store(false, Ordering::SeqCst);
                 }
