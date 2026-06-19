@@ -15,44 +15,46 @@
 # system/software_defined_vehicle/health_monitor/catalog/health_monitor_config.proto
 # proto-message: HealthMonitorConfiguration
 
-period_ms: 100
+period_ms : 100
 monitored_agent {
-  agent_name: "sdv_diagnostics_agent"
-  binder_interface_name: "com.google.sdv.ISdvAgent/diagnostics"
+  agent_name : "sdv_diagnostics_agent"
+  binder_interface_name : "com.google.sdv.ISdvAgent/diagnostics"
 }
 monitored_agent {
-  agent_name: "sdv_dt_agent"
-  binder_interface_name: "google.sdv.data_tunnel.IAgentService/default"
+  agent_name : "sdv_dt_agent"
+  binder_interface_name : "google.sdv.data_tunnel.IAgentService/default"
 }
 monitored_agent {
-  agent_name: "sdv_init_open_dice"
-  binder_interface_name: "google.sdv.init_open_dice.IDiceChainProvider/default"
+  agent_name : "sdv_init_open_dice"
+  binder_interface_name : "google.sdv.init_open_dice.IDiceChainProvider/default"
 }
 monitored_agent {
-  agent_name: "sdv_lifecycle_manager_agent"
-  binder_interface_name: "google.sdv.lifecycle.ILifecycleManager/default"
+  agent_name : "sdv_lifecycle_manager_agent"
+  binder_interface_name : "google.sdv.lifecycle.ILifecycleManager/default"
 }
 monitored_agent {
-  agent_name: "sdv_orchestrator_agent"
-  binder_interface_name: "com.google.sdv.ISdvAgent/orch"
+  agent_name : "sdv_orchestrator_agent"
+  binder_interface_name : "google.sdv.orchestration.IOrchestrationAgent/default"
 }
 monitored_agent {
-  agent_name: "sdv_rpc_agent"
-  binder_interface_name: "google.sdv.rpc.IRpcAgent/default"
+  agent_name : "sdv_rpc_agent"
+  binder_interface_name : "google.sdv.rpc.IRpcAgent/default"
 }
 monitored_agent {
-  agent_name: "sdv_sb_registry_agent"
-  binder_interface_name: "google.sdv.service_bundles_registry.IRegistry/default"
+  agent_name : "sdv_sb_registry_agent"
+  binder_interface_name : "google.sdv.service_bundles_registry.IRegistry/"
+                          "default"
 }
 monitored_agent {
-  agent_name: "sdv_sd_agent"
-  binder_interface_name: "google.sdv.service_discovery.discovery.IServiceDiscoveryAgent/default"
+  agent_name : "sdv_sd_agent"
+  binder_interface_name : "google.sdv.service_discovery.discovery."
+                          "IServiceDiscoveryAgent/default"
 }
 monitored_agent {
-  agent_name: "sdv_vpm_agent"
-  binder_interface_name: "google.sdv.vpm.IPowerStateClientApi/default"
+  agent_name : "sdv_vpm_agent"
+  binder_interface_name : "google.sdv.vpm.IPowerStateClientApi/default"
 }
 monitored_agent {
-  agent_name: "sdv_vsidl_provider_agent"
-  binder_interface_name: "com.google.sdv.ISdvAgent/vsidl_provider"
+  agent_name : "sdv_vsidl_provider_agent"
+  binder_interface_name : "com.google.sdv.ISdvAgent/vsidl_provider"
 }
