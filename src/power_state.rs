@@ -17,15 +17,16 @@ use binder::ExceptionCode;
 use binder::Interface;
 use binder::Status;
 use binder::Strong;
+use binder_tokio::Tokio;
 use google_sdv_vpm::aidl::google::sdv::vpm::IPowerStateClientApi::BpPowerStateClientApi;
 use google_sdv_vpm::aidl::google::sdv::vpm::IPowerStateClientApi::IPowerStateClientApi;
+use google_sdv_vpm::aidl::google::sdv::vpm::IPowerStateClientApi::IPowerStateClientApiAsync;
 use google_sdv_vpm::aidl::google::sdv::vpm::IPowerStateReportListener::BnPowerStateReportListener;
 use google_sdv_vpm::aidl::google::sdv::vpm::IPowerStateReportListener::IPowerStateReportListener;
 use google_sdv_vpm::aidl::google::sdv::vpm::PowerStateReport::PowerStateReport;
 use log::{error, info};
 use mockall::automock;
-use persistent_binder::BinderConnectionManager;
-use persistent_binder::PersistentBinderConnection;
+use persistent_binder_async::{BinderConnectionManagerAsync, PersistentBinderAsync};
 use sdv_status_rs::derive;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -52,28 +53,39 @@ impl Default for PowerStateInfo {
 
 pub struct PowerStateReceiverFactoryImpl {
     rx: watch::Receiver<PowerStateInfo>,
-    vpm_connection_setup_task: tokio::task::JoinHandle<()>,
+    connection_task:
+        tokio::task::JoinHandle<Arc<PersistentBinderAsync<dyn IPowerStateClientApiAsync<Tokio>>>>,
 }
 
-/// blocking function
-fn get_vpm_binder_service() -> Strong<dyn IPowerStateClientApi> {
+impl Drop for PowerStateReceiverFactoryImpl {
+    fn drop(&mut self) {
+        self.connection_task.abort();
+    }
+}
+
+async fn get_vpm_binder_service() -> Strong<dyn IPowerStateClientApiAsync<Tokio>> {
     let descriptor =
         <BpPowerStateClientApi as IPowerStateClientApi>::get_descriptor().to_owned() + "/default";
-
     loop {
-        match binder::wait_for_interface(&descriptor) {
-            Ok(power_state_report_listener) => return power_state_report_listener,
-            Err(e) => error!("Failed to get IPowerStateClientApi interface, retrying: {e:?}"),
+        match binder_tokio::wait_for_interface::<dyn IPowerStateClientApiAsync<Tokio>>(&descriptor)
+            .await
+        {
+            Ok(vpm_binder) => return vpm_binder,
+            Err(e) => {
+                error!("Failed to get IPowerStateClientApi interface, retrying: {e:?}");
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
         }
     }
 }
 
-fn subscribe_to_power_state_report(
-    power_state_client_service: &Strong<dyn IPowerStateClientApi>,
+async fn subscribe_to_power_state_report(
+    power_state_client_service: &Strong<dyn IPowerStateClientApiAsync<Tokio>>,
     power_state_report_listener: &Strong<dyn IPowerStateReportListener>,
 ) {
     let result = power_state_client_service
         .subscribeToPowerStateReport(power_state_report_listener)
+        .await
         .and_then(|power_state_report| {
             power_state_report_listener.onPowerStateReportChanged(power_state_report)
         });
@@ -84,55 +96,55 @@ fn subscribe_to_power_state_report(
 }
 
 impl PowerStateReceiverFactoryImpl {
-    fn connect_persistently_to_vpm(
-        vpm_connection: Arc<impl BinderConnectionManager<dyn IPowerStateClientApi>>,
+    async fn connect_persistently_to_vpm(
+        vpm_connection: &dyn BinderConnectionManagerAsync<dyn IPowerStateClientApiAsync<Tokio>>,
         tx: watch::Sender<PowerStateInfo>,
-        subscribe_to_power_state_report: impl Fn(
-            &Strong<dyn IPowerStateClientApi>,
-            &Strong<dyn IPowerStateReportListener>,
-        ) + Send
-        + Sync
-        + 'static,
     ) {
         let power_state_report_listener = BnPowerStateReportListener::new_binder(
             PowerStateUpdater::new(tx),
             BinderFeatures::default(),
         );
+
+        // Subscribe initially
         {
-            let vpm_binder = vpm_connection.get_binder().lock().expect(
-                "Lock can't be poisoned, as PersistenBinderConnection accessed from 1 thread",
-            );
+            let binder_mutex = vpm_connection.get_binder();
+            let vpm_binder_guard = binder_mutex.lock().await;
+            if let Some(vpm_binder) = vpm_binder_guard.as_ref() {
+                subscribe_to_power_state_report(vpm_binder, &power_state_report_listener).await;
+            }
+        }
 
-            subscribe_to_power_state_report(&vpm_binder, &power_state_report_listener);
-        };
-
-        vpm_connection.set_reconnect_listener(Box::new(move |vpm_binder| {
-            info!("Re-subscribing to PowerStateReports");
-            subscribe_to_power_state_report(vpm_binder, &power_state_report_listener);
-        }));
+        vpm_connection
+            .set_reconnect_listener(Box::new(move |vpm_binder| {
+                info!("Re-subscribing to PowerStateReports");
+                let vpm_binder = Strong::clone(vpm_binder);
+                let power_state_report_listener = Strong::clone(&power_state_report_listener);
+                Box::pin(async move {
+                    subscribe_to_power_state_report(&vpm_binder, &power_state_report_listener)
+                        .await;
+                })
+            }))
+            .await;
     }
 
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let (tx, rx) = watch::channel(PowerStateInfo::default());
-        Self {
-            rx,
-            vpm_connection_setup_task: tokio::task::spawn_blocking(|| {
-                Self::connect_persistently_to_vpm(
-                    PersistentBinderConnection::new(get_vpm_binder_service),
-                    tx,
-                    subscribe_to_power_state_report,
-                );
-            }),
-        }
+        let connection_task = tokio::spawn(async move {
+            let vpm_connection = PersistentBinderAsync::new(|| {
+                Box::pin(async { Ok(get_vpm_binder_service().await) })
+            })
+            .await
+            .expect("Binder fetcher wrapped in Ok(), never fails");
+
+            Self::connect_persistently_to_vpm(vpm_connection.as_ref(), tx).await;
+            vpm_connection
+        });
+
+        Self { rx, connection_task }
     }
 }
 
-impl Drop for PowerStateReceiverFactoryImpl {
-    fn drop(&mut self) {
-        self.vpm_connection_setup_task.abort();
-    }
-}
 #[automock]
 pub trait PowerStateReceiverFactory: Send + Sync {
     fn create_receiver(&self) -> watch::Receiver<PowerStateInfo>;
@@ -183,7 +195,6 @@ impl Interface for PowerStateUpdater {}
 
 #[allow(non_snake_case)]
 impl IPowerStateReportListener for PowerStateUpdater {
-    /// callback runs on binder thread pool
     fn onPowerStateReportChanged(
         &self,
         power_state_report: PowerStateReport,
@@ -194,37 +205,67 @@ impl IPowerStateReportListener for PowerStateUpdater {
 }
 
 #[cfg(test)]
+#[allow(non_snake_case)]
 mod tests {
     use super::*;
+    use google_sdv_vpm::aidl::google::sdv::vpm::IPowerStateClientApi::IPowerStateClientApi;
     use google_sdv_vpm::aidl::google::sdv::vpm::IPowerStateReportListener::MockIPowerStateReportListener;
     use mockall::mock;
     use mockall::predicate;
-    use persistent_binder::MockBinderConnectionManager;
-    use std::sync::Mutex;
+    use persistent_binder_async::MockBinderConnectionManagerAsync;
+    use std::sync::Arc;
     use tokio::sync::watch;
 
     const VPM_MOCK_POWER_STATE: PowerStateReport = PowerStateReport::ON;
     mock! {
-        pub PowerStateClientApi {}
-        impl IPowerStateClientApi for PowerStateClientApi {
-            #[allow(non_snake_case)]
-            fn subscribeToPowerStateReport(&self, listener: &Strong<dyn IPowerStateReportListener>) -> binder::Result<PowerStateReport> {
-                Ok(VPM_MOCK_POWER_STATE)
-            }
+        pub PowerStateClientApiInner {
+            fn subscribeToPowerStateReport(&self) -> binder::Result<PowerStateReport>;
         }
-        impl Interface for PowerStateClientApi {}
     }
 
-    #[test]
-    fn test_subscribe_power_state_report_subscribes_and_also_reports_current_power_state_to_listener()
+    pub struct MockPowerStateClientApi {
+        pub inner: MockPowerStateClientApiInner,
+    }
+
+    impl MockPowerStateClientApi {
+        pub fn new() -> Self {
+            Self { inner: MockPowerStateClientApiInner::new() }
+        }
+    }
+
+    impl binder::Interface for MockPowerStateClientApi {}
+
+    impl IPowerStateClientApiAsync<Tokio> for MockPowerStateClientApi {
+        fn subscribeToPowerStateReport(
+            &self,
+            _listener: &Strong<dyn IPowerStateReportListener>,
+        ) -> binder::BoxFuture<'_, binder::Result<PowerStateReport>> {
+            let res = self.inner.subscribeToPowerStateReport();
+            Box::pin(async move { res })
+        }
+    }
+
+    impl IPowerStateClientApi for MockPowerStateClientApi {
+        fn subscribeToPowerStateReport(
+            &self,
+            _listener: &Strong<dyn IPowerStateReportListener>,
+        ) -> binder::Result<PowerStateReport> {
+            self.inner.subscribeToPowerStateReport()
+        }
+    }
+
+    #[tokio::test]
+    async fn test_subscribe_power_state_report_subscribes_and_also_reports_current_power_state_to_listener()
      {
         let mut mock_power_state_client = MockPowerStateClientApi::new();
         mock_power_state_client
+            .inner
             .expect_subscribeToPowerStateReport()
             .times(1)
-            .returning(|_| Ok(PowerStateReport::ON));
-        let mock_power_state_client =
-            Strong::new(Box::new(mock_power_state_client) as Box<dyn IPowerStateClientApi>);
+            .returning(|| Ok(PowerStateReport::ON));
+        let mock_power_state_client = Strong::new(
+            Box::new(mock_power_state_client) as Box<dyn IPowerStateClientApiAsync<Tokio>>
+        );
 
         let mut mock_listener = MockIPowerStateReportListener::new();
         mock_listener
@@ -235,36 +276,31 @@ mod tests {
         let mock_listener =
             Strong::new(Box::new(mock_listener) as Box<dyn IPowerStateReportListener>);
 
-        subscribe_to_power_state_report(&mock_power_state_client, &mock_listener);
+        subscribe_to_power_state_report(&mock_power_state_client, &mock_listener).await;
     }
 
-    #[test]
-    fn coverage_test_connect_persistently_to_vpm() {
+    #[tokio::test]
+    async fn coverage_test_connect_persistently_to_vpm() {
         let (tx, _rx) = watch::channel(PowerStateInfo::default());
-        let mut mock_vpm_connection = MockBinderConnectionManager::new();
-        let mock_power_state_client = Arc::new(Mutex::new(Strong::new(Box::new(
-            MockPowerStateClientApi::new(),
-        )
-            as Box<dyn IPowerStateClientApi>)));
-        let nr_calls_to_subscribe = Arc::new(Mutex::new(0));
-        let subscribing_logic_mock = {
-            let nr_calls_to_subscribe = nr_calls_to_subscribe.clone();
-            move |_: &Strong<dyn IPowerStateClientApi>,
-                  _: &Strong<dyn IPowerStateReportListener>| {
-                *nr_calls_to_subscribe.lock().unwrap() += 1;
-            }
-        };
+        let mut mock_power_state_client = MockPowerStateClientApi::new();
+        mock_power_state_client
+            .inner
+            .expect_subscribeToPowerStateReport()
+            .times(1)
+            .returning(|| Ok(PowerStateReport::ON));
 
-        mock_vpm_connection.expect_get_binder().times(1).return_const(mock_power_state_client);
-        mock_vpm_connection.expect_set_reconnect_listener().times(1).return_const(());
+        let mock_power_state_client_strong: Strong<dyn IPowerStateClientApiAsync<Tokio>> =
+            Strong::new(
+                Box::new(mock_power_state_client) as Box<dyn IPowerStateClientApiAsync<Tokio>>
+            );
 
-        PowerStateReceiverFactoryImpl::connect_persistently_to_vpm(
-            Arc::new(mock_vpm_connection),
-            tx,
-            subscribing_logic_mock,
-        );
+        let mut mock_connection = MockBinderConnectionManagerAsync::new();
+        let binder_arc = Arc::new(tokio::sync::Mutex::new(Some(mock_power_state_client_strong)));
 
-        assert!(*nr_calls_to_subscribe.lock().unwrap() == 1);
+        mock_connection.expect_get_binder().return_const(binder_arc);
+        mock_connection.expect_set_reconnect_listener().times(1).returning(|_| ());
+
+        PowerStateReceiverFactoryImpl::connect_persistently_to_vpm(&mock_connection, tx).await;
     }
 
     #[test]

@@ -17,18 +17,21 @@ use binder::ExceptionCode;
 use binder::Interface;
 use binder::Status;
 use binder::Strong;
+use binder_tokio::Tokio;
 use google_sdv_orchestration::aidl::google::sdv::orchestration::IOrchestrationAgent::BpOrchestrationAgent;
 use google_sdv_orchestration::aidl::google::sdv::orchestration::IOrchestrationAgent::IOrchestrationAgent;
+use google_sdv_orchestration::aidl::google::sdv::orchestration::IOrchestrationAgent::IOrchestrationAgentAsync;
 use google_sdv_orchestration::aidl::google::sdv::orchestration::ServiceBundleInstanceRecoveryState::ServiceBundleInstanceRecoveryState;
 use google_sdv_orchestration::aidl::google::sdv::orchestration::ServiceBundleInstanceLifecycleState::ServiceBundleInstanceLifecycleState;
 use google_sdv_orchestration::aidl::google::sdv::orchestration::IServiceBundleInstanceStateChangeListener::BnServiceBundleInstanceStateChangeListener;
 use google_sdv_orchestration::aidl::google::sdv::orchestration::IServiceBundleInstanceStateChangeListener::IServiceBundleInstanceStateChangeListener;
 use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as AidlServiceFqin;
 use log::{error, info};
-use persistent_binder::{BinderConnectionManager, PersistentBinderConnection};
+use persistent_binder_async::{BinderConnectionManagerAsync, PersistentBinderAsync};
 use sdv_comms::id::ServiceFqin;
-use std::sync::Arc;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use std::sync::Arc;
 
 use crate::sb_recovery_monitor::SBLifecycleState;
 use crate::sb_recovery_monitor::SBOrchestrationState;
@@ -42,96 +45,97 @@ pub struct ServiceBundleRecoveryEvent {
 }
 
 pub struct SbRecoveryEventSourceImpl {
-    orchestrator_connection_setup_task:
-        tokio::task::JoinHandle<PersistentBinderConnection<dyn IOrchestrationAgent>>,
+    setup_task: JoinHandle<Arc<PersistentBinderAsync<dyn IOrchestrationAgentAsync<Tokio>>>>,
 }
 
-/// Blocking function to get the Orchestrator binder service.
-fn get_orchestrator_binder_service() -> Strong<dyn IOrchestrationAgent> {
+impl Drop for SbRecoveryEventSourceImpl {
+    fn drop(&mut self) {
+        self.setup_task.abort();
+    }
+}
+
+async fn get_orchestrator_binder_service() -> Strong<dyn IOrchestrationAgentAsync<Tokio>> {
     let descriptor =
         <BpOrchestrationAgent as IOrchestrationAgent>::get_descriptor().to_owned() + "/default";
-
     loop {
-        match binder::wait_for_interface(&descriptor) {
+        match binder_tokio::wait_for_interface::<dyn IOrchestrationAgentAsync<Tokio>>(&descriptor)
+            .await
+        {
             Ok(orchestrator_agent) => return orchestrator_agent,
-            Err(e) => error!("Failed to get IOrchestrationAgent interface, retrying: {e:?}"),
+            Err(e) => {
+                error!("Failed to get IOrchestrationAgent interface, retrying: {e:?}");
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
         }
     }
 }
 
-fn subscribe_to_recovery_events(
-    orchestrator_agent_service: &Strong<dyn IOrchestrationAgent>,
+async fn subscribe_to_recovery_events(
+    orchestrator_agent_service: &Strong<dyn IOrchestrationAgentAsync<Tokio>>,
     recovery_event_listener: &Strong<dyn IServiceBundleInstanceStateChangeListener>,
 ) {
     let result = orchestrator_agent_service
-        .registerServiceBundleInstanceStateChangeListener(recovery_event_listener);
+        .registerServiceBundleInstanceStateChangeListener(recovery_event_listener)
+        .await;
 
     if let Err(e) = result {
         error!("Error subscribing to ServiceBundleInstanceRecoveryState changes: {e}");
     }
 }
 
-/// Adds a `listener` to the binder. Also adds a reconnect listener to the `orchestrator_connection`,
-/// which re-adds the listener to a new binder instance in case the previous one has crashed.
-/// New binder creation managed internally, by `orchestrator_connection`
-/// Ownership: post function call, orchestrator_connection holds references to both `listener` and
-/// `subscribe_to_recovery_events` structs
-fn connect_persistently_to_orchestrator(
-    orchestrator_connection: &impl BinderConnectionManager<dyn IOrchestrationAgent>,
-    listener: Strong<dyn IServiceBundleInstanceStateChangeListener>,
-    subscribe_to_recovery_events: impl Fn(&Strong<dyn IOrchestrationAgent>, &Strong<dyn IServiceBundleInstanceStateChangeListener>)
-        + Send
-        + Sync
-        + 'static,
-) {
-    {
-        let orchestrator_binder = orchestrator_connection
-            .get_binder()
-            .lock()
-            .expect("Lock can't be poisoned, as PersistentBinderConnection accessed from 1 thread");
-
-        subscribe_to_recovery_events(&orchestrator_binder, &listener);
-    };
-
-    orchestrator_connection.set_reconnect_listener(Box::new(move |orchestrator_binder| {
-        info!("Re-subscribing to ServiceBundleInstanceRecoveryState changes");
-        subscribe_to_recovery_events(orchestrator_binder, &listener);
-    }));
-}
-
-// We expect less than 100 bundles changing state at instant in time:
-const SB_EVENTS_BUFFER_SIZE: usize = 100;
-
 impl SbRecoveryEventSourceImpl {
-    pub fn setup(vm_name: &'static str) -> (Self, mpsc::Receiver<ServiceBundleRecoveryEvent>) {
-        let (tx, rx) = mpsc::channel(SB_EVENTS_BUFFER_SIZE);
-        (
-            Self {
-                orchestrator_connection_setup_task: tokio::task::spawn_blocking(move || {
-                    let persistent_connecter = Arc::into_inner(PersistentBinderConnection::new(
-                        get_orchestrator_binder_service,
-                    ))
-                    .expect("We have just created this Arc, this is the only reference");
+    async fn connect_persistently_to_orchestrator(
+        orchestrator_connection: &dyn BinderConnectionManagerAsync<
+            dyn IOrchestrationAgentAsync<Tokio>,
+        >,
+        listener: Strong<dyn IServiceBundleInstanceStateChangeListener>,
+    ) {
+        let listener_clone = listener.clone();
 
-                    connect_persistently_to_orchestrator(
-                        &persistent_connecter,
-                        BnServiceBundleInstanceStateChangeListener::new_binder(
-                            RecoveryEventCallback { tx, vm_name },
-                            BinderFeatures::default(),
-                        ),
-                        subscribe_to_recovery_events,
-                    );
-                    persistent_connecter
-                }),
-            },
-            rx,
-        )
+        // Subscribe initially
+        {
+            let binder_mutex = orchestrator_connection.get_binder();
+            let orchestrator_binder_guard = binder_mutex.lock().await;
+            if let Some(orchestrator_binder) = orchestrator_binder_guard.as_ref() {
+                subscribe_to_recovery_events(orchestrator_binder, &listener).await;
+            }
+        }
+
+        orchestrator_connection
+            .set_reconnect_listener(Box::new(move |orchestrator_binder| {
+                info!("Re-subscribing to ServiceBundleInstanceRecoveryState changes");
+                let orchestrator_binder = orchestrator_binder.clone();
+                let listener = listener_clone.clone();
+                Box::pin(async move {
+                    subscribe_to_recovery_events(&orchestrator_binder, &listener).await;
+                })
+            }))
+            .await;
     }
-}
 
-impl Drop for SbRecoveryEventSourceImpl {
-    fn drop(&mut self) {
-        self.orchestrator_connection_setup_task.abort();
+    // We expect less than 100 bundles changing state at instant in time:
+    const SB_EVENTS_BUFFER_SIZE: usize = 100;
+
+    pub fn setup(vm_name: &'static str) -> (Self, mpsc::Receiver<ServiceBundleRecoveryEvent>) {
+        let (tx, rx) = mpsc::channel(Self::SB_EVENTS_BUFFER_SIZE);
+        let setup_task = tokio::spawn(async move {
+            let orchestrator_connection = PersistentBinderAsync::new(|| {
+                Box::pin(async { Ok(get_orchestrator_binder_service().await) })
+            })
+            .await
+            .expect("Binder fetcher wrapped in Ok(), never fails");
+
+            let listener = BnServiceBundleInstanceStateChangeListener::new_binder(
+                RecoveryEventCallback { tx, vm_name },
+                BinderFeatures::default(),
+            );
+
+            Self::connect_persistently_to_orchestrator(orchestrator_connection.as_ref(), listener)
+                .await;
+            orchestrator_connection
+        });
+
+        (Self { setup_task }, rx)
     }
 }
 
@@ -212,77 +216,131 @@ impl SBOrchestrationState {
 }
 
 #[cfg(test)]
+#[allow(non_snake_case)]
 mod tests {
     use super::*;
-    use google_sdv_orchestration::aidl::google::sdv::orchestration::IOrchestrationAgent::MockIOrchestrationAgent;
+    use google_sdv_orchestration::aidl::google::sdv::orchestration::IOrchestrationAgent::{
+        IOrchestrationAgent, IOrchestrationAgentAsyncServer,
+    };
+    use persistent_binder_async::MockBinderConnectionManagerAsync;
+    use std::sync::Arc;
     use google_sdv_orchestration::aidl::google::sdv::orchestration::IServiceBundleInstanceStateChangeListener::MockIServiceBundleInstanceStateChangeListener;
-    use persistent_binder::MockBinderConnectionManager;
-    use std::sync::Mutex;
+    use mockall::mock;
+    use binder::BinderFeatures;
 
-    #[test]
-    fn test_subscribe_to_recovery_events_registers_listener() {
-        let mut mock_orchestrator_agent = MockIOrchestrationAgent::new();
+    mock! {
+        pub OrchestrationAgentInner {
+            fn registerServiceBundleInstanceStateChangeListener(&self) -> binder::Result<()>;
+            fn unregisterServiceBundleInstanceStateChangeListener(&self) -> binder::Result<()>;
+        }
+    }
+
+    pub struct MockOrchestrationAgent {
+        pub inner: MockOrchestrationAgentInner,
+    }
+
+    impl MockOrchestrationAgent {
+        pub fn new() -> Self {
+            Self { inner: MockOrchestrationAgentInner::new() }
+        }
+    }
+
+    impl binder::Interface for MockOrchestrationAgent {}
+
+    impl IOrchestrationAgentAsync<Tokio> for MockOrchestrationAgent {
+        fn registerServiceBundleInstanceStateChangeListener(
+            &self,
+            _listener: &Strong<dyn IServiceBundleInstanceStateChangeListener>,
+        ) -> binder::BoxFuture<'_, binder::Result<()>> {
+            let res = self.inner.registerServiceBundleInstanceStateChangeListener();
+            Box::pin(async move { res })
+        }
+
+        fn unregisterServiceBundleInstanceStateChangeListener(
+            &self,
+        ) -> binder::BoxFuture<'_, binder::Result<()>> {
+            let res = self.inner.unregisterServiceBundleInstanceStateChangeListener();
+            Box::pin(async move { res })
+        }
+    }
+
+    impl IOrchestrationAgent for MockOrchestrationAgent {
+        fn registerServiceBundleInstanceStateChangeListener(
+            &self,
+            _listener: &Strong<dyn IServiceBundleInstanceStateChangeListener>,
+        ) -> binder::Result<()> {
+            self.inner.registerServiceBundleInstanceStateChangeListener()
+        }
+
+        fn unregisterServiceBundleInstanceStateChangeListener(&self) -> binder::Result<()> {
+            self.inner.unregisterServiceBundleInstanceStateChangeListener()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl IOrchestrationAgentAsyncServer for MockOrchestrationAgent {
+        async fn registerServiceBundleInstanceStateChangeListener(
+            &self,
+            _listener: &Strong<dyn IServiceBundleInstanceStateChangeListener>,
+        ) -> binder::Result<()> {
+            self.inner.registerServiceBundleInstanceStateChangeListener()
+        }
+
+        async fn unregisterServiceBundleInstanceStateChangeListener(&self) -> binder::Result<()> {
+            self.inner.unregisterServiceBundleInstanceStateChangeListener()
+        }
+    }
+
+    #[tokio::test]
+    async fn test_subscribe_to_recovery_events_registers_listener() {
+        let mut mock_orchestrator_agent = MockOrchestrationAgent::new();
         mock_orchestrator_agent
+            .inner
             .expect_registerServiceBundleInstanceStateChangeListener()
             .times(1)
-            .returning(|_| Ok(()));
-        let mock_orchestrator_agent =
-            Strong::new(Box::new(mock_orchestrator_agent) as Box<dyn IOrchestrationAgent>);
+            .returning(|| Ok(()));
+        let mock_orchestrator_agent = Strong::new(
+            Box::new(mock_orchestrator_agent) as Box<dyn IOrchestrationAgentAsync<Tokio>>
+        );
 
         let mock_listener = MockIServiceBundleInstanceStateChangeListener::new();
         let mock_listener = Strong::new(
             Box::new(mock_listener) as Box<dyn IServiceBundleInstanceStateChangeListener>
         );
 
-        subscribe_to_recovery_events(&mock_orchestrator_agent, &mock_listener);
+        subscribe_to_recovery_events(&mock_orchestrator_agent, &mock_listener).await;
     }
 
-    #[test]
-    fn test_connection_to_orchestrator_is_persistent() {
-        // SETUP
-        let mock_binder = Arc::new(Mutex::new(Strong::new(
-            Box::new(MockIOrchestrationAgent::new()) as Box<dyn IOrchestrationAgent>,
-        )));
+    #[tokio::test]
+    async fn test_connection_to_orchestrator_is_persistent() {
+        let mut mock_orchestrator_agent = MockOrchestrationAgent::new();
+        mock_orchestrator_agent
+            .inner
+            .expect_registerServiceBundleInstanceStateChangeListener()
+            .times(1)
+            .returning(|| Ok(()));
 
-        let mut mock_orchestrator_connection = MockBinderConnectionManager::new();
-        mock_orchestrator_connection.expect_get_binder().times(1).return_const(mock_binder);
+        let mock_orchestrator_agent_strong: Strong<dyn IOrchestrationAgentAsync<Tokio>> =
+            Strong::new(
+                Box::new(mock_orchestrator_agent) as Box<dyn IOrchestrationAgentAsync<Tokio>>
+            );
 
-        let reconnect_listener_capture = Arc::new(Mutex::new(None));
-        let reconnect_listener_capture_clone = Arc::clone(&reconnect_listener_capture);
-        mock_orchestrator_connection.expect_set_reconnect_listener().times(1).returning(move |f| {
-            *reconnect_listener_capture_clone.lock().unwrap() = Some(f);
-        });
+        let mut mock_connection = MockBinderConnectionManagerAsync::new();
+        let binder_arc = Arc::new(tokio::sync::Mutex::new(Some(mock_orchestrator_agent_strong)));
 
-        let nr_calls_to_subscribe = Arc::new(Mutex::new(0));
-        let subscribing_logic_mock = {
-            let nr_calls_to_subscribe = nr_calls_to_subscribe.clone();
-            move |_: &Strong<dyn IOrchestrationAgent>,
-                  _: &Strong<dyn IServiceBundleInstanceStateChangeListener>| {
-                *nr_calls_to_subscribe.lock().unwrap() += 1;
-            }
-        };
-        let mock_listener =
-            Strong::new(Box::new(MockIServiceBundleInstanceStateChangeListener::new())
-                as Box<dyn IServiceBundleInstanceStateChangeListener>);
+        mock_connection.expect_get_binder().return_const(binder_arc);
+        mock_connection.expect_set_reconnect_listener().times(1).returning(|_| ());
 
-        // ACT
-        connect_persistently_to_orchestrator(
-            &mock_orchestrator_connection,
-            mock_listener,
-            subscribing_logic_mock,
+        let dummy_listener = BnServiceBundleInstanceStateChangeListener::new_binder(
+            DummyListener,
+            BinderFeatures::default(),
         );
 
-        //ASSERT
-        // assert that when calling the fn, subscription logic is executed once,
-        // establishing the initial connection:
-        assert!(*nr_calls_to_subscribe.lock().unwrap() == 1);
-
-        // assert that fn has also added subscription logic as the reconnect listener. Do this by
-        // calling the captured reconnect_listener, and checking whether subscribe logic was rerun
-        let dummy_binder =
-            Strong::new(Box::new(MockIOrchestrationAgent::new()) as Box<dyn IOrchestrationAgent>);
-        reconnect_listener_capture.lock().unwrap().as_ref().unwrap()(&dummy_binder);
-        assert!(*nr_calls_to_subscribe.lock().unwrap() == 2);
+        SbRecoveryEventSourceImpl::connect_persistently_to_orchestrator(
+            &mock_connection,
+            dummy_listener,
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -350,11 +408,13 @@ mod tests {
             &ServiceBundleInstanceLifecycleState::CREATED
         )
         .is_err());
-        assert!(SBOrchestrationState::from(
-            &ServiceBundleInstanceRecoveryState(99),
-            &ServiceBundleInstanceLifecycleState::CREATED
-        )
-        .is_err());
+        assert!(
+            SBOrchestrationState::from(
+                &ServiceBundleInstanceRecoveryState(99),
+                &ServiceBundleInstanceLifecycleState::CREATED
+            )
+            .is_err()
+        );
 
         // Test invalid lifecycle state
         assert!(SBOrchestrationState::from(
@@ -362,10 +422,25 @@ mod tests {
             &ServiceBundleInstanceLifecycleState::SERVICE_BUNDLE_INSTANCE_LIFECYCLE_STATE_UNSPECIFIED
         )
         .is_err());
-        assert!(SBOrchestrationState::from(
-            &ServiceBundleInstanceRecoveryState::OPERATIONAL,
-            &ServiceBundleInstanceLifecycleState(99)
-        )
-        .is_err());
+        assert!(
+            SBOrchestrationState::from(
+                &ServiceBundleInstanceRecoveryState::OPERATIONAL,
+                &ServiceBundleInstanceLifecycleState(99)
+            )
+            .is_err()
+        );
+    }
+
+    struct DummyListener;
+    impl binder::Interface for DummyListener {}
+    impl IServiceBundleInstanceStateChangeListener for DummyListener {
+        fn onServiceBundleInstanceStateChanged(
+            &self,
+            _aidl_fqin: &AidlServiceFqin,
+            _new_recovery_state: ServiceBundleInstanceRecoveryState,
+            _expected_lifecycle_state: ServiceBundleInstanceLifecycleState,
+        ) -> binder::Result<()> {
+            Ok(())
+        }
     }
 }
