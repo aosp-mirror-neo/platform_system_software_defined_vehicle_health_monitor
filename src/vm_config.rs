@@ -37,7 +37,9 @@ impl Config {
     pub fn get_from_sys_prop(reader: fn(&str) -> Result<Option<String>>) -> Self {
         match reader(HM_CONFIG_PATH_ENV_VAR) {
             Ok(Some(filepath)) => Config::from_filepath(&filepath).unwrap_or_else(|err| {
-                error!("Error parsing textproto or invalid config: {err}. Using default");
+                error!(
+                    "(TEST_LOG) Error parsing textproto or invalid config: {err}. Using default"
+                );
                 Config::default()
             }),
             _ => {
@@ -66,7 +68,7 @@ impl Config {
             ));
         }
         info!(
-            "Successfully parsed health monitor config proto. Reporting timeout is {:?} ms",
+            "(TEST_LOG) Successfully parsed health monitor config proto. Reporting timeout is {:?} ms",
             config.period_ms
         );
         Ok(Config { period_ms: config.period_ms, monitored_binders: config.monitored_agent })
