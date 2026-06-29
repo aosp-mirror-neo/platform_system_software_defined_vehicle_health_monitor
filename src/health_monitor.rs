@@ -47,8 +47,8 @@ use std::{
     io::Error,
     ops::Add,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc,
+        atomic::{AtomicBool, Ordering},
     },
     thread,
     time::Instant,
@@ -72,7 +72,6 @@ pub mod power_state;
 mod qos_config;
 mod qos_monitor;
 pub mod qos_registration_listener;
-pub mod read_sys_prop;
 pub mod sb_recovery_listener;
 mod sb_recovery_monitor;
 mod utils;

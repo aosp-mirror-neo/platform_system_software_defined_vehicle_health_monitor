@@ -36,4 +36,9 @@ message BinderServiceAgent {
   // HM Agent should have appropriate permissions to find the binder interface
   // see also `sdv_crash_monitored_service` selinux attribute
   string binder_interface_name = 2;
+
+  // Optional.
+  // Timeout in milliseconds for the binder to connect.
+  // If not specified, a default timeout of 3000ms is used.
+  optional uint32 binder_timeout_ms = 3;
 }

@@ -15,6 +15,10 @@
 # system/software_defined_vehicle/health_monitor/catalog/health_monitor_config.proto
 # proto-message: HealthMonitorConfiguration
 
-period_ms: 100
-monitored_agent { agent_name: "foo" binder_interface_name: "bar" }
-monitored_agent { agent_name: "foo2" binder_interface_name: "bar2" }
+period_ms : 100
+monitored_agent {
+  agent_name : "foo"
+  binder_interface_name : "bar"
+  binder_timeout_ms : 5000
+}
+monitored_agent {agent_name : "foo2" binder_interface_name : "bar2"}

@@ -41,7 +41,7 @@ impl Config {
                 Config::default()
             }),
             _ => {
-                error!("Missing or empty HM agent binder timeout sys prop. Using default");
+                error!("Missing or empty HM config path sys prop. Using default");
                 Config::default()
             }
         }
@@ -145,7 +145,9 @@ mod tests {
                 .unwrap();
         assert!(config.monitored_binders[0].agent_name == "foo");
         assert!(config.monitored_binders[0].binder_interface_name == "bar");
+        assert_eq!(config.monitored_binders[0].binder_timeout_ms, Some(5000));
         assert!(config.monitored_binders[1].agent_name == "foo2");
         assert!(config.monitored_binders[1].binder_interface_name == "bar2");
+        assert_eq!(config.monitored_binders[1].binder_timeout_ms, None);
     }
 }
