@@ -18,7 +18,6 @@ use crate::monitor_model::EntityHealthStatus;
 use crate::monitor_model::EntityMonitor;
 use crate::power_state::PowerState;
 use crate::power_state::{PowerStateInfo, PowerStateReceiverFactory};
-use crate::read_sys_prop::get_agent_binder_timeout;
 use binder::IBinder;
 use binder::SpIBinder;
 use health_api::health_monitor_config::BinderServiceAgent;
@@ -34,15 +33,20 @@ use tokio::sync::watch::Receiver;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+const DEFAULT_BINDER_TIMEOUT: Duration = Duration::from_secs(3);
+
 pub fn create_agent_monitor_entries(
     config: Vec<BinderServiceAgent>,
     power_state_rx_factory: &dyn PowerStateReceiverFactory,
 ) -> HashMap<AgentName, Box<dyn EntityMonitor>> {
-    let binder_timeout = get_agent_binder_timeout(rustutils::android::system_properties::read);
     config
         .into_iter()
         .map(|monitor_config| {
             let binder = monitor_config.binder_interface_name;
+            let binder_timeout = monitor_config
+                .binder_timeout_ms
+                .map(|ms| Duration::from_millis(ms as u64))
+                .unwrap_or(DEFAULT_BINDER_TIMEOUT);
             (
                 monitor_config.agent_name,
                 Box::new(AgentHealthMonitor::<BinderInteractionImpl>::new(
