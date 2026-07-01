@@ -19,50 +19,62 @@ period_ms : 100
 monitored_agent {
   agent_name : "sdv_diagnostics_agent"
   binder_interface_name : "com.google.sdv.ISdvAgent/diagnostics"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_dt_agent"
   binder_interface_name : "google.sdv.data_tunnel.IAgentService/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_init_open_dice"
   binder_interface_name : "google.sdv.init_open_dice.IDiceChainProvider/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_lifecycle_manager_agent"
   binder_interface_name : "google.sdv.lifecycle.ILifecycleManager/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_orchestrator_agent"
   binder_interface_name : "google.sdv.orchestration.IOrchestrationAgent/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_rpc_agent"
   binder_interface_name : "google.sdv.rpc.IRpcAgent/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_sb_registry_agent"
   binder_interface_name : "google.sdv.service_bundles_registry.IRegistry/"
                           "default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_sd_agent"
   binder_interface_name : "google.sdv.service_discovery.discovery."
                           "IServiceDiscoveryAgent/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_someip_broker"
   binder_interface_name : "com.google.sdv.ISdvAgent/someip_broker"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_someip_stack"
   binder_interface_name : "google.sdv.someip.ISomeIpStack/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_vpm_agent"
   binder_interface_name : "google.sdv.vpm.IPowerStateClientApi/default"
+  binder_timeout_ms : 3000
 }
 monitored_agent {
   agent_name : "sdv_vsidl_provider_agent"
   binder_interface_name : "com.google.sdv.ISdvAgent/vsidl_provider"
+  binder_timeout_ms : 3000
 }
