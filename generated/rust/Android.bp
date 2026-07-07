@@ -32,9 +32,10 @@ genrule {
         "vsidlc",
         "soong_zip",
         "generate_zip_catalog",
+        "avbtool",
     ],
     out: [
-        "generated_rs.zip",
+        "generated.zip",
     ],
     cmd: "bash $(location generate_zip_catalog) " +
         "$(location vsidlc) " +
