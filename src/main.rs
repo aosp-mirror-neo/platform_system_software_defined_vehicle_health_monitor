@@ -20,6 +20,7 @@ use rustutils::android::system_properties;
 use sdv_comms::sd::ServiceDiscoveryManager;
 use sdv_comms::{ContextRef, id::ServiceFqin};
 use sdv_debug_utils::DebugBinderConnection;
+use sdv_debug_utils::well_known_reporters::TokioRuntimeReporter;
 use sdv_health_monitor::agent_monitor::create_agent_monitor_entries;
 use sdv_health_monitor::commstack_trait::CommsImpl;
 use sdv_health_monitor::hb_explicit_registration::HBRegistrationListener;
@@ -52,6 +53,9 @@ async fn main() -> anyhow::Result<()> {
     sdv_log::init_logger(LOG_TAG)?;
     let dm = DebugBinderConnection::initialize(DUMP_REPORT_TITLE, BINDER_TAG);
     dm.set_agent_state("Not initialised");
+
+    let tokio_reporter = Arc::new(TokioRuntimeReporter::new(tokio::runtime::Handle::current()));
+    dm.add_reporter("Tokio Runtime", Arc::downgrade(&tokio_reporter));
     let config = Config::get_from_sys_prop(system_properties::read);
     let report_period_ms = Arc::new(config.period_ms);
     dm.add_reporter("VM health report period:", Arc::downgrade(&report_period_ms));
