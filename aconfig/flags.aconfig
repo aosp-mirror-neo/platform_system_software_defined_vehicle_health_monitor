@@ -19,7 +19,7 @@ container: "system_ext"
 
 flag {
     name: "enable_quality_of_service_monitoring"
-    namespace: "aaos_sdv"
+    namespace: "car_sdv"
     description: "This flags controls whether quality of service monitoring is enabled"
-    bug: "460338994"
+    bug: "532498319"
 }
