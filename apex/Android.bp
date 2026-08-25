@@ -28,7 +28,7 @@ apex {
         // ACL Policy
         "com.android.sdv.health.permissions",
         // VSIDL Runtime config
-        "com.android.sdv.health.HealthMonitorServiceBundle-vsidl-config.binpb",
+        "com.android.sdv.health-vsidl-config.binpb",
     ],
     product_specific: true,
     min_sdk_version: "35",
